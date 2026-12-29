@@ -94,7 +94,7 @@ export function fogOfWarPatch(shared: SharedUniforms): ShaderPatch {
       float outside = smoothstep(uFow.x - 9.0, uFow.x, length(vFowWorld.xz));
       float light = mix(mix(uFow.w, 1.0, seen), 0.8, outside);
       vec3 lit = gl_FragColor.rgb * light;
-      vec3 mist = mix(vec3(dot(lit, vec3(0.3, 0.59, 0.11))), lit, 0.55) * vec3(0.82, 0.9, 1.22);
+      vec3 mist = mix(vec3(dot(lit, vec3(0.3, 0.59, 0.11))), lit, 0.55) * vec3(0.86, 0.98, 0.94);
       gl_FragColor.rgb = mix(mist, lit, max(seen, outside));
     }`,
   };

@@ -18,10 +18,10 @@ export function createRockGeometry(seed: number, detail = 3) {
   }
   const geometry = boxProjectUv(base, 0.6);
   geometry.computeVertexNormals();
-  const stone = new THREE.Color('#736e8a');
-  const dark = new THREE.Color('#433f56');
-  const moss = new THREE.Color('#587a46');
-  const lichen = new THREE.Color('#9aa07e');
+  const stone = new THREE.Color('#7b7367');
+  const dark = new THREE.Color('#49423a');
+  const moss = new THREE.Color('#5c734f');
+  const lichen = new THREE.Color('#b0ad90');
   return paintVertices(geometry, (p, n, color) => {
     color.copy(dark).lerp(stone, smoothstep(-0.5, 0.35, p.y));
     const patch = noise3(p.x * 2.4, p.y * 2.4, p.z * 2.4, seed + 3);

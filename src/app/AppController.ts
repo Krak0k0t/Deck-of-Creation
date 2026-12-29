@@ -4,17 +4,19 @@
  */
 import { AudioEngine } from '../audio/AudioEngine';
 import type { ThemeId } from '../audio/themes';
-import type { ElevationLevel } from '../game/arena/ArenaSystem';
+import { ArenaSystem, type ElevationLevel } from '../game/arena/ArenaSystem';
+import type { CardCategory, CardInstance, CardPlayFailure, CardTargetMode } from '../game/cards/CardSystem';
+import type { StatusKind } from '../game/combat/StatusSystem';
 import { DIFFICULTIES, type DifficultyId } from '../game/difficulty';
 import type { Entity, Owner, Stats } from '../game/entities/EntitySystem';
-import { GameSession, HERO_ID } from '../game/GameSession';
+import { GameSession, HERO_ID, type BattleOutcome } from '../game/GameSession';
 import type { ResourcePool } from '../game/resources/ResourceSystem';
 import type { Side } from '../game/turns/TurnSystem';
 import { createTranslator, type TranslationKey, type Translate } from '../i18n';
 import { getLanguage, type LanguageId } from '../i18n/languages';
 import { getChapter } from '../progression/chapters';
 import { SaveStore, type Checkpoint, type SaveData } from '../progression/saveStore';
-import { GameScene } from '../render/GameScene';
+import { GameScene, type TargetingState } from '../render/GameScene';
 import { assignBinding, DEFAULT_BINDINGS, type ActionId } from '../settings/bindings';
 import { defaultQuality, profileFor, type QualityLevel } from '../settings/quality';
 import { loadSettings, saveSettings, type Settings } from '../settings/settings';
@@ -22,8 +24,30 @@ import { safeStorage } from '../settings/storage';
 import { createStore } from './store';
 
 export type Screen = 'menu' | 'chapters' | 'game';
-export type Overlay = 'none' | 'settings' | 'pause' | 'confirmNewGame' | 'confirmChapters';
+export type Overlay = 'none' | 'settings' | 'pause' | 'confirmNewGame' | 'confirmChapters' | 'victory' | 'defeat';
 export type SettingsTab = 'graphics' | 'controls' | 'audio' | 'language';
+
+export interface CardView {
+  instanceId: string;
+  id: string;
+  category: CardCategory;
+  nameKey: TranslationKey;
+  descKey: TranslationKey;
+  visual: string;
+  targetMode: CardTargetMode;
+  range?: number;
+  radius?: number;
+  costEnergy: number;
+  affordable: boolean;
+  disabledReason: TranslationKey | null;
+}
+
+export interface DeckView {
+  drawCount: number;
+  discardCount: number;
+  exileCount: number;
+  hand: CardView[];
+}
 
 export interface HudState {
   health: number;
@@ -31,6 +55,9 @@ export interface HudState {
   resources: ResourcePool[];
   round: number;
   side: Side;
+  canAttack: boolean;
+  outcome: BattleOutcome;
+  deck: DeckView;
 }
 
 export interface SelectionInfo {
@@ -40,6 +67,9 @@ export interface SelectionInfo {
   stats: Stats | null;
   interactive: boolean;
   elevation: ElevationLevel;
+  dead: boolean;
+  attackBlocked: TranslationKey | null;
+  statuses: { kind: StatusKind; turns: number }[];
 }
 
 export interface UiState {
@@ -54,6 +84,7 @@ export interface UiState {
   hasSave: boolean;
   hud: HudState | null;
   selection: SelectionInfo | null;
+  targeting: TargetingState | null;
   hover: { type: string; x: number; y: number } | null;
   music: { playing: boolean; theme: ThemeId; unlocked: boolean };
   fullscreen: boolean;
@@ -68,11 +99,17 @@ const isMobile = () => isTouchDevice() && Math.min(window.innerWidth, window.inn
 type FullscreenDocument = Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
 type FullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => void };
 
+export interface AppControllerOptions {
+  createScene?: typeof GameScene.create;
+}
+
 export class AppController {
   readonly audio = new AudioEngine();
   private readonly storage = safeStorage();
   private readonly saves = new SaveStore(this.storage);
   readonly store;
+  private readonly createScene: typeof GameScene.create;
+  private arena: ArenaSystem | null = null;
   private scene: GameScene | null = null;
   private session: GameSession | null = null;
   private sessionOff: (() => void)[] = [];
@@ -82,7 +119,8 @@ export class AppController {
   private listeners: (() => void)[] = [];
   private disposed = false;
 
-  constructor() {
+  constructor(options: AppControllerOptions = {}) {
+    this.createScene = options.createScene ?? GameScene.create;
     const settings = loadSettings(this.storage, defaultQuality(isMobile()));
     const doc = document as FullscreenDocument;
     this.store = createStore<UiState>({
@@ -97,6 +135,7 @@ export class AppController {
       hasSave: this.saves.hasSave(),
       hud: null,
       selection: null,
+      targeting: null,
       hover: null,
       music: { playing: settings.musicPlaying, theme: 'menu', unlocked: false },
       fullscreen: false,
@@ -138,7 +177,9 @@ export class AppController {
     if (this.disposed) return;
     const settings = this.store.get().settings;
     try {
-      const scene = await GameScene.create(
+      const arena = new ArenaSystem();
+      this.arena = arena;
+      const scene = await this.createScene(
         container,
         profileFor(settings.graphics, isMobile()),
         settings.bindings,
@@ -155,8 +196,16 @@ export class AppController {
           jumped: () => this.audio.sfx('jump'),
           landed: () => this.audio.sfx('land'),
           ordered: () => this.audio.sfx('select'),
+          attack: (targetId) => this.attackTarget(targetId),
+          combatHit: ({ amount }) => {
+            this.audio.sfx('attack');
+            if (amount > 0) this.audio.sfx('hit');
+          },
+          playCardTarget: (instanceId, target) => this.playCardTarget(instanceId, target),
+          cancelTargeting: () => this.cancelTargeting(),
         },
         (progress) => this.store.set({ progress }),
+        arena,
       );
       if (this.disposed) return scene.dispose();
       this.scene = scene;
@@ -182,6 +231,8 @@ export class AppController {
     this.sessionOff.forEach((off) => off());
     this.scene?.dispose();
     this.scene = null;
+    this.session = null;
+    this.arena = null;
     this.audio.dispose();
   }
 
@@ -189,24 +240,109 @@ export class AppController {
 
   private createSession(checkpoint: Checkpoint | null) {
     this.sessionOff.forEach((off) => off());
-    const session = new GameSession({ difficulty: this.store.get().settings.difficulty, snapshot: checkpoint });
+    const arena = this.scene?.arena ?? this.arena ?? new ArenaSystem();
+    this.arena = arena;
+    const session = new GameSession({
+      difficulty: this.store.get().settings.difficulty,
+      snapshot: checkpoint,
+      arena,
+    });
     this.session = session;
     this.scene?.setSession(session);
     this.sessionOff = [
       session.events.on('turn', (turn) => {
+        if (turn.side === 'enemy') this.cancelTargeting();
         this.refreshHud();
         const t = this.t;
         this.scene?.announce(
           turn.side === 'enemy' ? t('enemyTurn') : t('round', { n: turn.round }),
-          turn.side === 'enemy' ? '#ff8a8a' : '#ffe3a3',
+          turn.side === 'enemy' ? '#d4866e' : '#dfd0a0',
         );
         if (turn.side === 'player') this.audio.sfx('turn');
       }),
+      session.events.on('outcome', (outcome) => {
+        this.cancelTargeting();
+        this.refreshHud();
+        if (outcome === 'ongoing' || this.store.get().screen !== 'game') return;
+        this.saves.clearCheckpoint(this.chapterId);
+        this.audio.sfx(outcome === 'victory' ? 'victory' : 'defeat');
+        this.scene?.announce(this.t(outcome === 'victory' ? 'victory' : 'defeat'), outcome === 'victory' ? '#e8d08e' : '#e06e58');
+        this.store.set({ overlay: outcome, hover: null, save: this.saves.load(), hasSave: this.saves.hasSave() });
+      }),
+      session.events.on('cardsChanged', () => this.refreshHud()),
+      session.events.on('cardEffect', ({ visual }) => {
+        if (visual === 'rootGuardian') this.audio.sfx('summon');
+        else if (visual === 'breathOfTheGrove') this.audio.sfx('heal');
+        else if (visual === 'seedOfLife') this.audio.sfx('sprout');
+        else this.audio.sfx('spell');
+      }),
+      session.events.on('plantGrew', () => {
+        this.audio.sfx('sprout');
+        this.refreshHud();
+      }),
+      session.events.on('essenceGained', () => {
+        this.refreshHud();
+      }),
+      session.events.on('intercepted', () => {
+        this.scene?.announce(this.t('interceptedLabel'), '#8fd9c4');
+      }),
+      session.statuses.events.on('applied', () => this.refreshHud()),
+      session.statuses.events.on('removed', () => this.refreshHud()),
       session.entities.events.on('changed', () => this.refreshHud()),
     ];
+    this.store.set({ targeting: null });
     this.refreshHud();
     const selected = this.scene?.selectedId;
     this.store.set({ selection: selected ? this.describe(selected) : null });
+  }
+
+  private cardFailureKey(reason: CardPlayFailure | null): TranslationKey | null {
+    switch (reason) {
+      case 'noEnergy':
+        return 'notEnoughEnergy';
+      case 'alreadySummoned':
+        return 'alreadySummoned';
+      case 'fullHealth':
+        return 'fullHealth';
+      case 'duplicateSeed':
+        return 'duplicateSeed';
+      case 'occupied':
+        return 'targetOccupied';
+      case 'outOfRange':
+        return 'outOfRange';
+      case 'lineBlocked':
+        return 'lineBlocked';
+      case 'invalidTarget':
+        return 'invalidTarget';
+      case 'notYourTurn':
+        return 'enemyTurn';
+      default:
+        return null;
+    }
+  }
+
+  private mapCardView(instance: CardInstance, session: GameSession): CardView {
+    const def = instance.definition;
+    const costEnergy = def.cost.energy ?? 0;
+    const affordable = session.resources.canAfford(HERO_ID, def.cost);
+    let reason: CardPlayFailure | null = session.checkCardPlay(instance.instanceId);
+    if (reason === null && def.id === 'root-guardian' && session.rootGuardian) {
+      reason = 'alreadySummoned';
+    }
+    return {
+      instanceId: instance.instanceId,
+      id: def.id,
+      category: def.category,
+      nameKey: def.nameKey as TranslationKey,
+      descKey: def.descKey as TranslationKey,
+      visual: def.visual,
+      targetMode: def.targetMode,
+      range: def.range,
+      radius: def.radius,
+      costEnergy,
+      affordable,
+      disabledReason: this.cardFailureKey(reason),
+    };
   }
 
   private refreshHud() {
@@ -214,6 +350,12 @@ export class AppController {
     if (!session) return;
     const stats = session.hero.stats!;
     const turn = session.turns.current;
+    const selectedId = this.scene?.selectedId ?? this.store.get().selection?.id ?? null;
+    const targeting = this.store.get().targeting;
+    if (targeting && !session.cards.findInHand(targeting.instanceId)) {
+      this.scene?.clearTargeting();
+      this.store.set({ targeting: null });
+    }
     this.store.set({
       hud: {
         health: stats.health,
@@ -221,14 +363,34 @@ export class AppController {
         resources: session.resources.list(HERO_ID).map((pool) => ({ ...pool })),
         round: turn.round,
         side: turn.side,
+        canAttack: session.canHeroAttack,
+        outcome: session.outcome,
+        deck: {
+          drawCount: session.cards.drawPile.length,
+          discardCount: session.cards.discardPile.length,
+          exileCount: session.cards.exilePile.length,
+          hand: session.cards.hand.map((card) => this.mapCardView(card, session)),
+        },
       },
+      ...(selectedId ? { selection: this.describe(selectedId) } : {}),
     });
+  }
+
+  private attackReasonKey(reason: string | null): TranslationKey | null {
+    if (reason === 'outOfRange') return 'outOfRange';
+    if (reason === 'lineBlocked') return 'lineBlocked';
+    if (reason === 'alreadyAttacked') return 'alreadyAttacked';
+    if (reason === 'dead') return 'defeated';
+    return null;
   }
 
   private describe(id: string): SelectionInfo | null {
     const session = this.session;
     const entity: Entity | undefined = session?.entities.get(id);
     if (!session || !entity) return null;
+    const dead = !!entity.stats && entity.stats.health <= 0;
+    const isEnemy = entity.owner === 'enemy' && entity.kind === 'creature';
+    const check = isEnemy ? session.checkHeroAttack(id) : null;
     return {
       id,
       type: entity.type,
@@ -236,6 +398,9 @@ export class AppController {
       stats: entity.stats ? { ...entity.stats } : null,
       interactive: entity.tags.includes('interactive'),
       elevation: session.arena.elevationAt(entity.position.x, entity.position.z),
+      dead,
+      attackBlocked: this.attackReasonKey(check),
+      statuses: session.statuses.list(id).map((s) => ({ kind: s.kind, turns: s.turnsRemaining })),
     };
   }
 
@@ -284,7 +449,7 @@ export class AppController {
 
   private saveCheckpoint() {
     const { screen } = this.store.get();
-    if (screen !== 'game' || !this.session) {
+    if (screen !== 'game' || !this.session || this.session.outcome !== 'ongoing') {
       return;
     }
     const data = this.saves.saveCheckpoint({ chapterId: this.chapterId, ...this.session.snapshot() });
@@ -293,8 +458,9 @@ export class AppController {
 
   openMenu() {
     this.audio.sfx('click');
+    this.cancelTargeting();
     this.saveCheckpoint();
-    this.store.set({ screen: 'menu', overlay: 'none', hover: null, selection: null, save: this.saves.load(), hasSave: this.saves.hasSave() });
+    this.store.set({ screen: 'menu', overlay: 'none', hover: null, selection: null, targeting: null, save: this.saves.load(), hasSave: this.saves.hasSave() });
     this.createSession(null);
     this.scene?.setPaused(false);
     this.scene?.setMode('menu');
@@ -320,6 +486,7 @@ export class AppController {
   back() {
     this.audio.sfx('click');
     const { overlay, screen } = this.store.get();
+    if (overlay === 'victory' || overlay === 'defeat') return;
     if (overlay === 'settings') this.store.set({ overlay: screen === 'game' ? 'pause' : 'none' });
     else if (overlay === 'confirmChapters') this.store.set({ overlay: 'pause' });
     else if (overlay === 'pause') this.resume();
@@ -333,7 +500,12 @@ export class AppController {
   }
 
   pause() {
-    const { screen, overlay } = this.store.get();
+    const { screen, overlay, targeting } = this.store.get();
+    if (screen === 'game' && overlay === 'none' && targeting) {
+      this.audio.sfx('click');
+      this.cancelTargeting();
+      return;
+    }
     if (screen !== 'game' || overlay !== 'none') return this.back();
     this.audio.sfx('click');
     this.scene?.setPaused(true);
@@ -354,7 +526,85 @@ export class AppController {
     else if (action === 'endTurn') this.endTurn();
   }
 
+  attackTarget(targetId: string) {
+    const session = this.session;
+    if (!session) return false;
+    const result = session.attackTarget(targetId);
+    if (result.ok) {
+      this.refreshHud();
+      this.saveCheckpoint();
+      return true;
+    }
+    this.audio.sfx('error');
+    const key = this.attackReasonKey(result.reason);
+    if (key) this.toast(key);
+    this.refreshHud();
+    return false;
+  }
+
+  selectCard(instanceId: string) {
+    const session = this.session;
+    if (!session) return;
+    const current = this.store.get().targeting;
+    if (current && current.instanceId === instanceId) {
+      this.audio.sfx('click');
+      this.cancelTargeting();
+      return;
+    }
+    const instance = session.cards.findInHand(instanceId);
+    if (!instance) return;
+    const def = instance.definition;
+    let blocked = session.checkCardPlay(instanceId);
+    if (blocked === null && def.id === 'root-guardian' && session.rootGuardian) {
+      blocked = 'alreadySummoned';
+    }
+    if (blocked) {
+      this.audio.sfx('error');
+      const key = this.cardFailureKey(blocked);
+      if (key) this.toast(key);
+      return;
+    }
+    if (def.targetMode === 'self') {
+      this.playCardTarget(instanceId, {});
+      return;
+    }
+    const targeting: TargetingState = {
+      instanceId,
+      cardId: def.id,
+      targetMode: def.targetMode,
+      range: def.range,
+      radius: def.radius,
+    };
+    this.audio.sfx('select');
+    this.store.set({ targeting });
+    this.scene?.setTargeting(targeting);
+  }
+
+  cancelTargeting() {
+    if (!this.store.get().targeting) return;
+    this.scene?.clearTargeting();
+    this.store.set({ targeting: null });
+  }
+
+  playCardTarget(instanceId: string, target: { targetId?: string; targetPoint?: { x: number; z: number } }) {
+    const session = this.session;
+    if (!session) return false;
+    const result = session.playCard(instanceId, target);
+    if (result.ok) {
+      this.cancelTargeting();
+      this.refreshHud();
+      this.saveCheckpoint();
+      return true;
+    }
+    this.audio.sfx('error');
+    const key = this.cardFailureKey(result.reason);
+    if (key) this.toast(key);
+    this.refreshHud();
+    return false;
+  }
+
   endTurn() {
+    this.cancelTargeting();
     if (this.session?.endTurn()) {
       this.audio.sfx('click');
       this.saveCheckpoint();

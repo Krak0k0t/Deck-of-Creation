@@ -14,11 +14,11 @@ export function createBlightWarden(ctx: BuildContext): CharacterView {
   const highlight = createHighlight();
   const t = ctx.textures;
   const std = (parameters: THREE.MeshStandardMaterialParameters) => ctx.materials.standard(parameters, highlightPatch(highlight));
-  const bark = std({ color: '#5a3d52', map: t.bark, normalMap: t.barkNormal, roughness: 0.82, emissive: '#12050f' });
-  const thorn = std({ color: '#3a1626', roughness: 0.45, metalness: 0.2 });
-  const moss = std({ color: '#5d2f4c', map: t.leaves, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 });
-  const ember = std({ color: '#4a0505', emissive: '#ff2b1f', emissiveIntensity: 3, roughness: 0.3 });
-  const mask = std({ color: '#b3a392', roughness: 0.5, map: t.rock, normalMap: t.rockNormal });
+  const bark = std({ color: '#4d3b34', map: t.bark, normalMap: t.barkNormal, roughness: 0.84, emissive: '#140906' });
+  const thorn = std({ color: '#33201b', roughness: 0.46, metalness: 0.22 });
+  const moss = std({ color: '#69362d', map: t.leaves, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 });
+  const ember = std({ color: '#4a120a', emissive: '#e0482e', emissiveIntensity: 2.8, roughness: 0.3 });
+  const mask = std({ color: '#c4b7a2', roughness: 0.52, map: t.rock, normalMap: t.rockNormal });
 
   const root = new THREE.Group();
   const body = new THREE.Group();

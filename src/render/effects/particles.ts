@@ -152,15 +152,15 @@ export function createAmbientParticles(ctx: BuildContext, sources: Emitters, sca
     if (!density) return;
     const n = (count: number) => Math.max(1, Math.round(count * density));
     const specs: EmitterSpec[] = [
-      { kind: 'mote', count: n(380), color: '#ffd68a', size: 0.11, intensity: 1.6, additive: true, positions: around(sources.motes, 8, 4) },
-      { kind: 'ember', count: n(160), color: '#ff8a2a', size: 0.09, intensity: 2.6, additive: true, positions: around(sources.embers, 0.2, 0.3) },
-      { kind: 'spore', count: n(120), color: '#6ff5e0', size: 0.1, intensity: 2, additive: true, positions: around(sources.spores, 1.3, 0.6) },
+      { kind: 'mote', count: n(380), color: '#e0c282', size: 0.11, intensity: 1.5, additive: true, positions: around(sources.motes, 8, 4) },
+      { kind: 'ember', count: n(160), color: '#d97d3a', size: 0.09, intensity: 2.4, additive: true, positions: around(sources.embers, 0.2, 0.3) },
+      { kind: 'spore', count: n(120), color: '#78c9bc', size: 0.1, intensity: 1.9, additive: true, positions: around(sources.spores, 1.3, 0.6) },
     ];
     if (fireflies) {
-      specs.push({ kind: 'firefly', count: n(150), color: '#d8ff7a', size: 0.14, intensity: 2.2, additive: true, positions: around(sources.fireflies, 6, 1.8) });
+      specs.push({ kind: 'firefly', count: n(150), color: '#dcd38a', size: 0.14, intensity: 2.0, additive: true, positions: around(sources.fireflies, 6, 1.8) });
     }
     if (leaves) {
-      specs.push({ kind: 'leaf', count: 140, color: '#7fae5c', size: 0.2, intensity: 0.55, additive: false, positions: around(sources.leaves, 5, 2) });
+      specs.push({ kind: 'leaf', count: 140, color: '#7b9464', size: 0.2, intensity: 0.55, additive: false, positions: around(sources.leaves, 5, 2) });
     }
     for (const spec of specs) root.add(emitter(ctx, spec, scale));
   };

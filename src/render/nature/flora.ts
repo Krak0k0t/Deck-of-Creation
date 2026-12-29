@@ -76,8 +76,8 @@ export function createFlora(ctx: BuildContext): SceneElement {
       vertexGlowPatch,
       windPatch(ctx.shared, 0.5),
     );
-  const blue = flowerMaterial('#3ab4ff');
-  const gold = flowerMaterial('#ffc867');
+  const blue = flowerMaterial('#5fb4a9');
+  const gold = flowerMaterial('#d8b468');
   const fernMaterial = ctx.materials.standard(
     { map: ctx.textures.fern, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8, color: '#b9d9ae' },
     uniformNormalPatch,
@@ -88,7 +88,7 @@ export function createFlora(ctx: BuildContext): SceneElement {
     uniformNormalPatch,
     windPatch(ctx.shared, 0.09),
   );
-  const pebbleMaterial = ctx.materials.standard({ color: '#7d7890', map: ctx.textures.rock, roughness: 0.75, flatShading: true });
+  const pebbleMaterial = ctx.materials.standard({ color: '#786f64', map: ctx.textures.rock, roughness: 0.78, flatShading: true });
 
   let level = -1;
   const meshes: THREE.InstancedMesh[] = [];

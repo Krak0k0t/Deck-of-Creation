@@ -82,7 +82,7 @@ export class Wreath {
 /** Where the hero was ordered to go: three leaves folding into the spot. */
 export class DestinationMark {
   readonly root = new THREE.Group();
-  private readonly material = glowMaterial('#8ff5c8', 1.8);
+  private readonly material = glowMaterial('#7cbab0', 1.8);
   private readonly geometry = leafGeometry();
   private age = 10;
 
@@ -131,7 +131,7 @@ export class AimArc {
   private readonly material: THREE.MeshStandardMaterial;
 
   constructor(ctx: BuildContext) {
-    this.material = glowMaterial('#ffe2a0', 2);
+    this.material = glowMaterial('#dbc48a', 2);
     this.material.map = ctx.textures.dot;
     this.root = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 8, 6), this.material, 24);
     this.root.frustumCulled = false;

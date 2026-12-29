@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppController, type Overlay } from './app/AppController';
 import { getLanguage } from './i18n/languages';
-import { ConfirmDialog, PauseMenu } from './ui/screens/Dialogs';
+import { ConfirmDialog, OutcomeDialog, PauseMenu } from './ui/screens/Dialogs';
 import { ChapterSelect } from './ui/screens/ChapterSelect';
 import { Hud } from './ui/screens/Hud';
 import { MainMenu } from './ui/screens/MainMenu';
@@ -50,6 +50,7 @@ function Interface() {
   const t = useT();
   const ready = useUi((s) => s.ready);
   const screen = useUi((s) => s.screen);
+  const round = useUi((s) => s.hud?.round ?? 1);
   const toast = useUi((s) => s.toast);
   const language = getLanguage(useUi((s) => s.settings.language));
   const graphics = useUi((s) => s.settings.graphics);
@@ -68,6 +69,7 @@ function Interface() {
         {overlay === 'settings' && <SettingsModal />}
         {overlay === 'confirmNewGame' && <ConfirmDialog kind="newGame" />}
         {overlay === 'confirmChapters' && <ConfirmDialog kind="chapters" />}
+        {(overlay === 'victory' || overlay === 'defeat') && <OutcomeDialog outcome={overlay} round={round} />}
       </div>
       {toast && <div className="toast panel">{t(toast)}</div>}
     </div>

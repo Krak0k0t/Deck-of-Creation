@@ -5,7 +5,10 @@
 import { wrapAngle, type Vec2 } from '../core/math';
 
 export interface Walkability {
+  /** Static terrain and fixed obstacles only (safe to cache). */
   isWalkable(x: number, z: number, agentRadius: number): boolean;
+  /** Live dynamic occupancy check (e.g. creatures); never cached. */
+  isBlockedDynamic?(x: number, z: number, agentRadius: number, excludeId?: string): boolean;
 }
 
 export interface Jump {
@@ -23,6 +26,7 @@ export interface MotionState {
 }
 
 export interface Mover {
+  id?: string;
   position: Vec2;
   facing: number;
   radius: number;
@@ -95,7 +99,11 @@ export class MovementSystem {
 
   constructor(private readonly world: Walkability) {}
 
-  private walkableCell(cx: number, cz: number, radius: number) {
+  private isFree(x: number, z: number, radius: number, excludeId?: string) {
+    return this.world.isWalkable(x, z, radius) && !this.world.isBlockedDynamic?.(x, z, radius, excludeId);
+  }
+
+  private staticWalkableCell(cx: number, cz: number, radius: number) {
     if (cx < 0 || cz < 0 || cx >= GRID || cz >= GRID) return false;
     const radiusKey = Math.round(radius * 100);
     let grid = this.cache.get(radiusKey);
@@ -108,17 +116,22 @@ export class MovementSystem {
     return grid[index] === 1;
   }
 
-  private lineClear(from: Vec2, to: Vec2, radius: number) {
+  private walkableCell(cx: number, cz: number, radius: number, excludeId?: string) {
+    if (!this.staticWalkableCell(cx, cz, radius)) return false;
+    return !this.world.isBlockedDynamic?.(toWorld(cx), toWorld(cz), radius, excludeId);
+  }
+
+  private lineClear(from: Vec2, to: Vec2, radius: number, excludeId?: string) {
     const length = Math.hypot(to.x - from.x, to.z - from.z);
     const steps = Math.ceil(length / 0.3);
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
-      if (!this.world.isWalkable(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t, radius)) return false;
+      if (!this.isFree(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t, radius, excludeId)) return false;
     }
     return true;
   }
 
-  private nearestWalkableCell(point: Vec2, radius: number): [number, number] | null {
+  private nearestWalkableCell(point: Vec2, radius: number, excludeId?: string): [number, number] | null {
     const cx = toCell(point.x);
     const cz = toCell(point.z);
     for (let ring = 0; ring <= 6; ring++) {
@@ -127,7 +140,7 @@ export class MovementSystem {
       for (let dz = -ring; dz <= ring; dz++) {
         for (let dx = -ring; dx <= ring; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
-          if (!this.walkableCell(cx + dx, cz + dz, radius)) continue;
+          if (!this.walkableCell(cx + dx, cz + dz, radius, excludeId)) continue;
           const d = Math.hypot(toWorld(cx + dx) - point.x, toWorld(cz + dz) - point.z);
           if (d < bestDistance) {
             bestDistance = d;
@@ -141,15 +154,15 @@ export class MovementSystem {
   }
 
   /** Waypoints from `from` to the walkable point nearest `target`, or null. */
-  findPath(from: Vec2, target: Vec2, radius: number): Vec2[] | null {
-    const start = this.nearestWalkableCell(from, radius);
-    const goal = this.nearestWalkableCell(target, radius);
+  findPath(from: Vec2, target: Vec2, radius: number, excludeId?: string): Vec2[] | null {
+    const start = this.nearestWalkableCell(from, radius, excludeId);
+    const goal = this.nearestWalkableCell(target, radius, excludeId);
     if (!start || !goal) return null;
 
-    const end = this.world.isWalkable(target.x, target.z, radius)
+    const end = this.isFree(target.x, target.z, radius, excludeId)
       ? target
       : { x: toWorld(goal[0]), z: toWorld(goal[1]) };
-    if (this.lineClear(from, end, radius)) return [end];
+    if (this.lineClear(from, end, radius, excludeId)) return [end];
 
     const goalKey = goal[1] * GRID + goal[0];
     const startKey = start[1] * GRID + start[0];
@@ -177,8 +190,8 @@ export class MovementSystem {
           if (!dx && !dz) continue;
           const nx = cx + dx;
           const nz = cz + dz;
-          if (!this.walkableCell(nx, nz, radius)) continue;
-          if (dx && dz && (!this.walkableCell(cx + dx, cz, radius) || !this.walkableCell(cx, cz + dz, radius))) continue;
+          if (!this.walkableCell(nx, nz, radius, excludeId)) continue;
+          if (dx && dz && (!this.walkableCell(cx + dx, cz, radius, excludeId) || !this.walkableCell(cx, cz + dz, radius, excludeId))) continue;
           const nextKey = nz * GRID + nx;
           const nextCost = cost[key]! + (dx && dz ? Math.SQRT2 : 1);
           if (nextCost < cost[nextKey]!) {
@@ -201,7 +214,7 @@ export class MovementSystem {
     let anchor = from;
     for (let i = 0; i < cells.length; i++) {
       const next = cells[i + 1];
-      if (next && this.lineClear(anchor, next, radius)) continue;
+      if (next && this.lineClear(anchor, next, radius, excludeId)) continue;
       path.push(cells[i]!);
       anchor = cells[i]!;
     }
@@ -209,7 +222,7 @@ export class MovementSystem {
   }
 
   orderMove(mover: Mover, target: Vec2): boolean {
-    const path = this.findPath(mover.position, target, mover.radius);
+    const path = this.findPath(mover.position, target, mover.radius, mover.id);
     if (!path) return false;
     mover.motion.path = path;
     return true;
@@ -233,7 +246,7 @@ export class MovementSystem {
 
   private tryStep(mover: Mover, dx: number, dz: number) {
     const { x, z } = mover.position;
-    const free = (px: number, pz: number) => this.world.isWalkable(px, pz, mover.radius);
+    const free = (px: number, pz: number) => this.isFree(px, pz, mover.radius, mover.id);
     if (free(x + dx, z + dz)) mover.position = { x: x + dx, z: z + dz };
     else if (dx && free(x + dx, z)) mover.position = { x: x + dx, z };
     else if (dz && free(x, z + dz)) mover.position = { x, z: z + dz };

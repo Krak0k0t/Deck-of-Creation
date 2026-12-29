@@ -16,9 +16,9 @@ interface Layer {
 }
 
 const LAYERS: Layer[] = [
-  { radius: 170, base: 4, amplitude: 24, color: '#2b2946', haze: 0.28, seed: 201 },
-  { radius: 235, base: 8, amplitude: 42, color: '#3a3760', haze: 0.45, seed: 202 },
-  { radius: 320, base: 14, amplitude: 70, color: '#57548a', haze: 0.62, seed: 203 },
+  { radius: 170, base: 4, amplitude: 24, color: '#26342f', haze: 0.28, seed: 201 },
+  { radius: 235, base: 8, amplitude: 42, color: '#364642', haze: 0.45, seed: 202 },
+  { radius: 320, base: 14, amplitude: 70, color: '#4d5d56', haze: 0.62, seed: 203 },
 ];
 
 function ridge(layer: Layer, angle: number) {
@@ -52,7 +52,7 @@ export function createMountains(): SceneElement {
       for (const [radius, y, shade] of rows) {
         positions.push(Math.sin(angle) * radius, y, Math.cos(angle) * radius);
         const snow = y > layer.amplitude * 0.72 ? 0.5 : 0;
-        const color = tint.clone().multiplyScalar(shade).lerp(new THREE.Color('#aeb4e6'), snow);
+        const color = tint.clone().multiplyScalar(shade).lerp(new THREE.Color('#c8d0c0'), snow);
         colors.push(color.r, color.g, color.b);
       }
       if (i) {

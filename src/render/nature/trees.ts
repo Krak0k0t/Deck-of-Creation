@@ -295,7 +295,7 @@ export function createDeadTrees(ctx: BuildContext): SceneElement {
   }
   const root = new THREE.Group();
   if (parts.length) {
-    const mesh = new THREE.Mesh(merge(parts), barkMaterial(ctx, '#5a4658'));
+    const mesh = new THREE.Mesh(merge(parts), barkMaterial(ctx, '#54473e'));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     root.add(mesh);

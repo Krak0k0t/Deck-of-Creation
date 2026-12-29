@@ -19,19 +19,19 @@ function axis() {
 }
 
 const palette = {
-  grassDeep: new THREE.Color('#2b5546'),
-  grass: new THREE.Color('#3f6d45'),
-  grassLight: new THREE.Color('#5c8450'),
-  grassDry: new THREE.Color('#77744c'),
-  forest: new THREE.Color('#1f3a34'),
-  dirt: new THREE.Color('#7a5e48'),
-  dirtDark: new THREE.Color('#564238'),
-  camp: new THREE.Color('#6b5640'),
-  rock: new THREE.Color('#65617a'),
-  mud: new THREE.Color('#2f2a30'),
-  sand: new THREE.Color('#6d6454'),
-  corrupt: new THREE.Color('#4a2a45'),
-  corruptDark: new THREE.Color('#2a1a2e'),
+  grassDeep: new THREE.Color('#27473a'),
+  grass: new THREE.Color('#426646'),
+  grassLight: new THREE.Color('#667f55'),
+  grassDry: new THREE.Color('#8a7b4f'),
+  forest: new THREE.Color('#1a3027'),
+  dirt: new THREE.Color('#7f644b'),
+  dirtDark: new THREE.Color('#534235'),
+  camp: new THREE.Color('#6e5840'),
+  rock: new THREE.Color('#6f675d'),
+  mud: new THREE.Color('#322b25'),
+  sand: new THREE.Color('#786c58'),
+  corrupt: new THREE.Color('#4c332b'),
+  corruptDark: new THREE.Color('#291c1a'),
 };
 
 function surfaceColor(x: number, z: number, h: number, slope: number, color: THREE.Color) {

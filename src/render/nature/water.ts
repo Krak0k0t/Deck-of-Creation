@@ -15,7 +15,7 @@ const shorePatch = (shared: SharedUniforms): ShaderPatch => ({
   color: `{
     float shore = 1.0 - smoothstep(0.0, 0.2, vWaterDepth);
     float ripple = sin(uTime * 1.6 + vFowWorld.x * 2.3 + vFowWorld.z * 1.9) * 0.5 + 0.5;
-    gl_FragColor.rgb += vec3(0.08, 0.55, 0.55) * shore * (0.25 + ripple * 0.35);
+    gl_FragColor.rgb += vec3(0.14, 0.48, 0.46) * shore * (0.24 + ripple * 0.32);
     gl_FragColor.a *= smoothstep(-0.05, 0.08, vWaterDepth);
   }`,
 });
@@ -112,7 +112,7 @@ export function createWater(ctx: BuildContext): SceneElement {
   normals.repeat.set(1.4, 1);
   const material = ctx.materials.physical(
     {
-      color: '#154a58',
+      color: '#1f4e4d',
       roughness: 0.09,
       metalness: 0.05,
       clearcoat: 1,

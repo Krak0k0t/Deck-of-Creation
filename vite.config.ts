@@ -10,6 +10,7 @@ export default defineConfig(({ command }) => ({
   server: {
     port: 3000,
     host: '0.0.0.0',
+    allowedHosts: true,
     // AI Studio disables HMR while its agent edits files.
     hmr: process.env.DISABLE_HMR !== 'true',
   },

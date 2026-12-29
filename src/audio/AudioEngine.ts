@@ -8,7 +8,25 @@ import { THEME_IDS, THEMES, type ThemeId } from './themes';
 export const CROSSFADE_SECONDS = 2.5;
 const LOOKAHEAD = 0.3;
 
-export type SfxId = 'click' | 'hover' | 'difficulty' | 'start' | 'slider' | 'jump' | 'land' | 'select' | 'turn' | 'error';
+export type SfxId =
+  | 'click'
+  | 'hover'
+  | 'difficulty'
+  | 'start'
+  | 'slider'
+  | 'jump'
+  | 'land'
+  | 'select'
+  | 'turn'
+  | 'error'
+  | 'attack'
+  | 'hit'
+  | 'victory'
+  | 'defeat'
+  | 'summon'
+  | 'spell'
+  | 'heal'
+  | 'sprout';
 
 export interface Volumes {
   music: number;
@@ -358,8 +376,56 @@ export class AudioEngine {
         strings(v, t + 0.32, 57, 0.9, 0.06);
         drum(v, t, 110, 55, 0.18, 0.5);
         break;
+      case 'attack':
+        noiseHit(v, t, 1400, 0.16, 0.18, 'bandpass', 0.03);
+        drum(v, t, 165, 65, 0.2, 0.14);
+        break;
+      case 'hit':
+        drum(v, t, 130, 44, 0.28, 0.2);
+        noiseHit(v, t, 850, 0.15, 0.12, 'lowpass');
+        break;
+      case 'victory':
+        for (const [offset, note, level] of [
+          [0, 50, 0.14],
+          [0.16, 57, 0.12],
+          [0.34, 62, 0.14],
+          [0.52, 66, 0.1],
+        ] as const) {
+          bell(v, t + offset, note, level, 2.8);
+        }
+        strings(v, t + 0.12, 50, 1.8, 0.07);
+        break;
+      case 'defeat':
+        for (const [offset, note, level] of [
+          [0, 45, 0.14],
+          [0.24, 43, 0.12],
+          [0.5, 40, 0.14],
+        ] as const) {
+          bell(v, t + offset, note, level, 3.2);
+        }
+        drum(v, t, 90, 36, 0.26, 0.9);
+        break;
       case 'error':
         drum(v, t, 140, 90, 0.16, 0.15);
+        break;
+      case 'summon':
+        drum(v, t, 105, 42, 0.28, 0.55);
+        bell(v, t + 0.05, 45, 0.12, 1.8);
+        bell(v, t + 0.14, 52, 0.08, 1.4);
+        break;
+      case 'spell':
+        noiseHit(v, t, 1200, 0.1, 0.35, 'bandpass', 0.06);
+        pluck(v, t, 64, 0.09);
+        pluck(v, t + 0.08, 71, 0.07);
+        break;
+      case 'heal':
+        bell(v, t, 69, 0.09, 1.6);
+        bell(v, t + 0.1, 76, 0.08, 1.8);
+        strings(v, t + 0.05, 57, 0.85, 0.05);
+        break;
+      case 'sprout':
+        pluck(v, t, 76, 0.08);
+        bell(v, t + 0.08, 83, 0.06, 1.1);
         break;
     }
   }

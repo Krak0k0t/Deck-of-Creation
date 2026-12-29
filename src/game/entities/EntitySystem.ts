@@ -63,6 +63,10 @@ export class EntitySystem {
     if (entity) this.events.emit('changed', entity);
   }
 
+  values(): IterableIterator<Entity> {
+    return this.entities.values();
+  }
+
   all(): Entity[] {
     return [...this.entities.values()];
   }

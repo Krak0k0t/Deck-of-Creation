@@ -42,3 +42,22 @@ export function ConfirmDialog({ kind }: { kind: 'newGame' | 'chapters' }) {
     </Modal>
   );
 }
+
+export function OutcomeDialog({ outcome, round }: { outcome: 'victory' | 'defeat'; round: number }) {
+  const app = useApp();
+  const t = useT();
+  const victory = outcome === 'victory';
+  return (
+    <Modal title={t(victory ? 'victory' : 'defeat')}>
+      <p className="confirm-text">{t(victory ? 'victoryDesc' : 'defeatDesc', { n: round })}</p>
+      <div className="confirm-actions">
+        <Button variant="ghost" data-action="main-menu" onClick={() => app.openMenu()}>
+          {t('mainMenu')}
+        </Button>
+        <Button variant="primary" data-action="play-again" onClick={() => app.newGame(true)}>
+          {t('playAgain')}
+        </Button>
+      </div>
+    </Modal>
+  );
+}

@@ -41,14 +41,14 @@ export function createMushrooms(ctx: BuildContext): Built {
   for (const object of find(ctx, 'mushrooms')) {
     const highlight = createHighlight();
     const cap = ctx.materials.physical(
-      { color: '#3ce0cf', emissive: '#10c0ae', emissiveIntensity: 1.2, roughness: 0.28, clearcoat: 0.7, ior: 1.35, thickness: 0.15 },
+      { color: '#4ea99e', emissive: '#287a71', emissiveIntensity: 1.15, roughness: 0.3, clearcoat: 0.7, ior: 1.35, thickness: 0.15 },
       highlightPatch(highlight),
     );
     const stem = ctx.materials.physical(
-      { color: '#d8efe6', emissive: '#1d6e66', emissiveIntensity: 0.6, roughness: 0.45, ior: 1.3, thickness: 0.1 },
+      { color: '#dce6dc', emissive: '#245852', emissiveIntensity: 0.55, roughness: 0.45, ior: 1.3, thickness: 0.1 },
       highlightPatch(highlight),
     );
-    const gill = ctx.materials.standard({ color: '#0b2a2a', emissive: '#7ffff0', emissiveIntensity: 1.8 }, highlightPatch(highlight));
+    const gill = ctx.materials.standard({ color: '#102624', emissive: '#8cc9c0', emissiveIntensity: 1.65 }, highlightPatch(highlight));
     materials.push(cap, stem);
     const anchor = groundAt(object.x, object.z);
     const cluster = new THREE.Group();
@@ -84,7 +84,7 @@ export function createMushrooms(ctx: BuildContext): Built {
       mesh.castShadow = true;
       cluster.add(mesh);
     }
-    const light = new THREE.PointLight('#35e8d0', 7, 8, 1.6);
+    const light = new THREE.PointLight('#64b8ad', 7, 8, 1.6);
     light.position.copy(anchor).add(new THREE.Vector3(0, 1.3, 0));
     lights.push(light);
     root.add(light);
@@ -127,8 +127,8 @@ export function createDewPlant(ctx: BuildContext): Built {
     );
     const dew = ctx.materials.physical(
       {
-        color: '#cff6ff',
-        emissive: '#46cfff',
+        color: '#d4ece9',
+        emissive: '#64b2ab',
         emissiveIntensity: 1.1,
         roughness: 0.02,
         metalness: 0,
@@ -173,7 +173,7 @@ export function createDewPlant(ctx: BuildContext): Built {
     group.children.forEach((child) => (child.castShadow = true));
     breathing.push(group);
     root.add(group);
-    const light = new THREE.PointLight('#7fe4ff', 3.5, 6, 1.6);
+    const light = new THREE.PointLight('#8dc4be', 3.5, 6, 1.6);
     light.position.copy(anchor).add(new THREE.Vector3(0, 1.1, 0));
     lights.push(light);
     root.add(light);
@@ -204,10 +204,10 @@ export function createMoonSpring(ctx: BuildContext): Built {
   const highlight = createHighlight();
   const pad = ctx.materials.standard({ color: '#2f6448', roughness: 0.5, side: THREE.DoubleSide }, highlightPatch(highlight));
   const petal = ctx.materials.standard(
-    { color: '#e9e1ff', emissive: '#a58cff', emissiveIntensity: 0.9, roughness: 0.4, side: THREE.DoubleSide },
+    { color: '#e6ece4', emissive: '#79b0a6', emissiveIntensity: 0.88, roughness: 0.4, side: THREE.DoubleSide },
     highlightPatch(highlight),
   );
-  const heart = ctx.materials.standard({ color: '#ffe59a', emissive: '#ffcc55', emissiveIntensity: 2 });
+  const heart = ctx.materials.standard({ color: '#e6d39c', emissive: '#d6a952', emissiveIntensity: 1.9 });
   const random = createRandom(515);
   const pads: THREE.BufferGeometry[] = [];
   const petals: THREE.BufferGeometry[] = [];
@@ -243,7 +243,7 @@ export function createMoonSpring(ctx: BuildContext): Built {
     if (geometries.length) root.add(new THREE.Mesh(merge(geometries), material));
   }
   const anchor = new THREE.Vector3(POND.x, POND.waterLevel, POND.z);
-  const light = new THREE.PointLight('#8fb8ff', 6, 10, 1.6);
+  const light = new THREE.PointLight('#8fc0b6', 6, 10, 1.6);
   light.position.copy(anchor).add(new THREE.Vector3(0, 1.4, 0));
   root.add(light);
   const applyQuality = (profile: QualityProfile) => {
@@ -254,7 +254,7 @@ export function createMoonSpring(ctx: BuildContext): Built {
   return { root, visuals: [visual], applyQuality };
 }
 
-const MARKER_COLORS: Record<MarkerSide, string> = { player: '#63f0c6', enemy: '#ff4d6a', neutral: '#d9c8ff' };
+const MARKER_COLORS: Record<MarkerSide, string> = { player: '#72b5a8', enemy: '#cc604c', neutral: '#cfb77e' };
 
 export function createMarkers(ctx: BuildContext): Built {
   const root = new THREE.Group();
@@ -264,7 +264,7 @@ export function createMarkers(ctx: BuildContext): Built {
   for (const marker of POSITION_MARKERS) {
     const highlight = createHighlight();
     const stone = ctx.materials.standard(
-      { color: '#8a849c', map: ctx.textures.rock, normalMap: ctx.textures.rockNormal, roughness: 0.8 },
+      { color: '#877d70', map: ctx.textures.rock, normalMap: ctx.textures.rockNormal, roughness: 0.82 },
       highlightPatch(highlight),
     );
     const glow = ctx.materials.standard(
@@ -318,7 +318,7 @@ export function createSpawns(ctx: BuildContext): Built {
   // Hero spawn: a spiral of small white-gold blossoms.
   const heroHighlight = createHighlight();
   const blossom = ctx.materials.standard(
-    { color: '#d9c79a', emissive: '#ffc766', emissiveIntensity: 0.45, side: THREE.DoubleSide, roughness: 0.5 },
+    { color: '#dfd0a6', emissive: '#d9b56c', emissiveIntensity: 0.45, side: THREE.DoubleSide, roughness: 0.5 },
     highlightPatch(heroHighlight),
   );
   const petals: THREE.BufferGeometry[] = [];
@@ -345,10 +345,10 @@ export function createSpawns(ctx: BuildContext): Built {
   // Enemy spawn: split black stone with crimson embers.
   const enemyHighlight = createHighlight();
   const slate = ctx.materials.standard(
-    { color: '#3a2638', map: ctx.textures.rock, normalMap: ctx.textures.rockNormal, roughness: 0.6 },
+    { color: '#38302c', map: ctx.textures.rock, normalMap: ctx.textures.rockNormal, roughness: 0.62 },
     highlightPatch(enemyHighlight),
   );
-  const ember = ctx.materials.standard({ color: '#200', emissive: '#ff2a3c', emissiveIntensity: 1.8 }, highlightPatch(enemyHighlight));
+  const ember = ctx.materials.standard({ color: '#240b08', emissive: '#cc4832', emissiveIntensity: 1.75 }, highlightPatch(enemyHighlight));
   const shards: THREE.BufferGeometry[] = [];
   const cracks: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 9; i++) {

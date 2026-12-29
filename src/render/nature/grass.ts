@@ -87,7 +87,7 @@ function scatter(ctx: BuildContext, count: number) {
     if (Math.hypot(x - PLAYER_SPAWN.x, z - PLAYER_SPAWN.z) < 2.2) continue;
     if (slopeAt(x, z) > 0.8) continue;
     const tint = new THREE.Color().setHSL(random.range(0.27, 0.44), random.range(0.1, 0.35), random.range(0.62, 0.82));
-    if (enemy < 12) tint.setHSL(0.86, 0.3, 0.45);
+    if (enemy < 12) tint.setHSL(0.06, 0.32, 0.44);
     tufts.push({ x, z, scale: random.range(0.75, 1.3) * (0.7 + density * 0.6), rotation: random.range(0, 6.28), tint });
   }
   return tufts;

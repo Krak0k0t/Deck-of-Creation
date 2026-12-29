@@ -3,7 +3,9 @@
  * later combat actions resolve through these two methods.
  */
 import { Emitter } from '../core/events';
+import { distance, type Vec2 } from '../core/math';
 import type { EntitySystem } from '../entities/EntitySystem';
+import { StatusSystem } from './StatusSystem';
 
 export interface DamageEvent {
   sourceId: string;
@@ -13,15 +15,70 @@ export interface DamageEvent {
   killed: boolean;
 }
 
+export interface AttackEvent {
+  sourceId: string;
+  targetId: string;
+  damage: DamageEvent;
+}
+
+export type AttackFailure = 'invalid' | 'dead' | 'outOfRange' | 'lineBlocked';
+
+export type LineOfSightFn = (from: Vec2, to: Vec2) => boolean;
+
 export class CombatSystem {
-  readonly events = new Emitter<{ damage: DamageEvent; heal: { targetId: string; amount: number } }>();
+  readonly events = new Emitter<{
+    damage: DamageEvent;
+    heal: { targetId: string; amount: number };
+    attack: AttackEvent;
+  }>();
 
-  constructor(private readonly entities: EntitySystem) {}
+  constructor(
+    private readonly entities: EntitySystem,
+    readonly statuses = new StatusSystem(),
+  ) {}
 
-  dealDamage(sourceId: string, targetId: string, amount: number): DamageEvent | null {
+  checkAttack(
+    attackerId: string,
+    targetId: string,
+    range: number,
+    hasLineOfSight?: LineOfSightFn,
+  ): AttackFailure | null {
+    if (attackerId === targetId) return 'invalid';
+    const attacker = this.entities.get(attackerId);
+    const target = this.entities.get(targetId);
+    if (!attacker?.stats || !target?.stats) return 'invalid';
+    if (attacker.owner === target.owner || target.owner === 'neutral') return 'invalid';
+    if (attacker.stats.health <= 0 || target.stats.health <= 0) return 'dead';
+    if (distance(attacker.position, target.position) > range) return 'outOfRange';
+    if (hasLineOfSight && !hasLineOfSight(attacker.position, target.position)) return 'lineBlocked';
+    return null;
+  }
+
+  canAttack(attackerId: string, targetId: string, range: number, hasLineOfSight?: LineOfSightFn): boolean {
+    return this.checkAttack(attackerId, targetId, range, hasLineOfSight) === null;
+  }
+
+  performAttack(
+    attackerId: string,
+    targetId: string,
+    range: number,
+    hasLineOfSight?: LineOfSightFn,
+  ): { ok: true; damage: DamageEvent } | { ok: false; reason: AttackFailure } {
+    const failure = this.checkAttack(attackerId, targetId, range, hasLineOfSight);
+    if (failure) return { ok: false, reason: failure };
+    const attacker = this.entities.get(attackerId)!;
+    const weak = this.statuses.get(attackerId, 'weakened');
+    const rawAttack = weak ? Math.max(1, attacker.stats!.attack - weak.magnitude) : attacker.stats!.attack;
+    const damage = this.dealDamage(attackerId, targetId, rawAttack);
+    if (!damage) return { ok: false, reason: 'invalid' };
+    this.events.emit('attack', { sourceId: attackerId, targetId, damage });
+    return { ok: true, damage };
+  }
+
+  dealDamage(sourceId: string, targetId: string, amount: number, ignoreArmor = false): DamageEvent | null {
     const target = this.entities.get(targetId);
     if (!target?.stats || target.stats.health <= 0 || amount <= 0) return null;
-    const absorbed = Math.min(amount, Math.max(0, target.stats.armor));
+    const absorbed = ignoreArmor ? 0 : Math.min(amount, Math.max(0, target.stats.armor));
     const dealt = Math.min(target.stats.health, amount - absorbed);
     target.stats.health -= dealt;
     const event = { sourceId, targetId, amount: dealt, absorbed, killed: target.stats.health === 0 };

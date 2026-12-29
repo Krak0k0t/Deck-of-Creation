@@ -112,6 +112,24 @@ export class ArenaSystem {
     return 'ground';
   }
 
+  hasLineOfSight(from: Vec2, to: Vec2): boolean {
+    const length = Math.hypot(to.x - from.x, to.z - from.z);
+    if (length < 1e-3) return true;
+    const steps = Math.max(2, Math.ceil(length / 0.25));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      const x = from.x + (to.x - from.x) * t;
+      const z = from.z + (to.z - from.z) * t;
+      for (const object of this.blockers) {
+        if (object.radius <= 0.4) continue;
+        const dx = x - object.x;
+        const dz = z - object.z;
+        if (dx * dx + dz * dz < object.radius * object.radius) return false;
+      }
+    }
+    return true;
+  }
+
   getObject(id: string) {
     return this.objects.find((object) => object.id === id);
   }

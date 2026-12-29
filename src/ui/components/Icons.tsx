@@ -83,18 +83,19 @@ export function DruidEmblem(props: SVGProps<SVGSVGElement>) {
     <svg viewBox="0 0 64 64" aria-hidden="true" {...props}>
       <defs>
         <radialGradient id="emblem" cx="50%" cy="40%" r="60%">
-          <stop offset="0%" stopColor="#3f7a5c" />
-          <stop offset="100%" stopColor="#14241f" />
+          <stop offset="0%" stopColor="#466855" />
+          <stop offset="100%" stopColor="#14231d" />
         </radialGradient>
       </defs>
-      <circle cx="32" cy="32" r="31" fill="url(#emblem)" />
-      <g fill="none" stroke="#e8c985" strokeWidth="2.6" strokeLinecap="round">
+      <circle cx="32" cy="32" r="31" fill="url(#emblem)" stroke="#9a785a" strokeWidth="1.4" />
+      <circle cx="32" cy="32" r="27" fill="none" stroke="#c5ac70" strokeOpacity="0.28" strokeWidth="0.8" />
+      <g fill="none" stroke="#c5ac70" strokeWidth="2.4" strokeLinecap="round">
         <path d="M26 30c-3-5-10-6-12-14M19 21c-1-3-4-4-6-4M22 25c1-4 0-8-2-10M38 30c3-5 10-6 12-14M45 21c1-3 4-4 6-4M42 25c-1-4 0-8 2-10" />
       </g>
-      <path d="M32 27c-8 0-11 7-10 13 1 7 6 14 10 14s9-7 10-14c1-6-2-13-10-13z" fill="#22382f" stroke="#e8c985" strokeWidth="1.6" />
-      <circle cx="28" cy="39" r="2" fill="#8dffc8" />
-      <circle cx="36" cy="39" r="2" fill="#8dffc8" />
-      <path d="M27 46c2 4 8 4 10 0" fill="none" stroke="#cbb99a" strokeWidth="2" />
+      <path d="M32 27c-8 0-11 7-10 13 1 7 6 14 10 14s9-7 10-14c1-6-2-13-10-13z" fill="#21372d" stroke="#c5ac70" strokeWidth="1.6" />
+      <circle cx="28" cy="39" r="2" fill="#8fb8af" />
+      <circle cx="36" cy="39" r="2" fill="#8fb8af" />
+      <path d="M27 46c2 4 8 4 10 0" fill="none" stroke="#d8d1bd" strokeWidth="1.8" />
     </svg>
   );
 }

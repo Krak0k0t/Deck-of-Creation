@@ -38,8 +38,8 @@ export function createRuins(ctx: BuildContext): Built {
   const stone = boxProjectUv(block, 0.9);
   stone.computeVertexNormals();
   paintVertices(stone, (p, n, color) => {
-    color.set('#7a748c');
-    if (n.y > 0.6 && noise3(p.x * 5, p.y * 5, p.z * 5, 4) > 0.05) color.set('#5a7a46');
+    color.set('#847a6c');
+    if (n.y > 0.6 && noise3(p.x * 5, p.y * 5, p.z * 5, 4) > 0.05) color.set('#5e7350');
   });
   const dummy = new THREE.Object3D();
 
@@ -112,9 +112,9 @@ export function createStandingStones(ctx: BuildContext): Built {
     const geometry = new THREE.LatheGeometry(profile, 32);
     geometry.scale(1.15, 1, 0.72);
     paintVertices(geometry, (p, n, color) => {
-      color.set('#8d86a8');
+      color.set('#948b7c');
       const patch = noise3(p.x * 2, p.y * 1.3, p.z * 2, index + 2);
-      if (p.y < 0.35 + patch * 0.6 || n.y > 0.7) color.set('#4f7044');
+      if (p.y < 0.35 + patch * 0.6 || n.y > 0.7) color.set('#58704a');
       color.multiplyScalar(1.1 + patch * 0.25);
     });
     const highlight = createHighlight();
@@ -146,7 +146,7 @@ export function createStandingStones(ctx: BuildContext): Built {
     runeGeometry.scale(1.15, 1, 0.72);
     const runeMaterial = ctx.materials.standard({
       color: '#000000',
-      emissive: '#ffe2a6',
+      emissive: '#e6cb8e',
       emissiveMap: ctx.textures.rune,
       emissiveIntensity: 1.2,
       alphaMap: ctx.textures.rune,
@@ -284,7 +284,7 @@ export function createBlightCamp(ctx: BuildContext): Built {
   for (const object of ctx.arena.objects.filter((o) => o.kind === 'totem')) {
     const highlight = createHighlight();
     const wood = ctx.materials.standard(
-      { color: '#5b3f52', map: ctx.textures.bark, normalMap: ctx.textures.barkNormal, roughness: 0.9 },
+      { color: '#4d3c34', map: ctx.textures.bark, normalMap: ctx.textures.barkNormal, roughness: 0.9 },
       highlightPatch(highlight),
     );
     const bone = ctx.materials.standard({ color: '#c9b8a0', roughness: 0.6 }, highlightPatch(highlight));
@@ -300,7 +300,7 @@ export function createBlightCamp(ctx: BuildContext): Built {
       group.add(part(taperedTube([v(side * 0.2, 3.35, 0), v(side * 0.62, 3.62, 0), v(side * 0.78, 4.12, 0.1)], 0.09, 0.008, 10, 7), bone));
       group.add(part(new THREE.SphereGeometry(0.058, 10, 8), eyes, [side * 0.12, 3.24, 0.33]));
       group.add(part(taperedTube([v(side * 0.1, 2.2, 0), v(side * 0.55, 2.35, 0.05), v(side * 0.72, 1.85, 0.1)], 0.05, 0.02, 8, 5), wood));
-      group.add(part(new THREE.PlaneGeometry(0.34, 0.95), ctx.materials.standard({ color: '#4a1426', map: ctx.textures.cloth, side: THREE.DoubleSide, roughness: 0.9 }), [side * 0.62, 1.55, 0.08], [0, 0, side * 0.08]));
+      group.add(part(new THREE.PlaneGeometry(0.34, 0.95), ctx.materials.standard({ color: '#5f2d26', map: ctx.textures.cloth, side: THREE.DoubleSide, roughness: 0.9 }), [side * 0.62, 1.55, 0.08], [0, 0, side * 0.08]));
     }
     for (const child of group.children) child.castShadow = true;
     root.add(group);
@@ -313,7 +313,7 @@ export function createBlightCamp(ctx: BuildContext): Built {
     const random = createRandom(520 + index);
     const highlight = createHighlight();
     const vine = ctx.materials.standard(
-      { color: '#4b1f33', map: ctx.textures.bark, emissive: '#1d0410', roughness: 0.7 },
+      { color: '#3f2722', map: ctx.textures.bark, emissive: '#1a0906', roughness: 0.72 },
       highlightPatch(highlight),
     );
     const center = groundAt(object);
@@ -353,7 +353,7 @@ export function createBlightCamp(ctx: BuildContext): Built {
 
   // Cracked ground with crimson veins around the enemy camp.
   const veins = new THREE.Group();
-  const veinMaterial = ctx.materials.standard({ color: '#1b0512', emissive: '#c01e3c', emissiveIntensity: 1.3, roughness: 0.5 });
+  const veinMaterial = ctx.materials.standard({ color: '#210c09', emissive: '#b8402e', emissiveIntensity: 1.3, roughness: 0.5 });
   const random = createRandom(611);
   const lines: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 16; i++) {

@@ -21,8 +21,8 @@ import type { QualityProfile } from '../settings/quality';
 const splitToneShader = /* glsl */ `
   void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
     float light = dot(inputColor.rgb, vec3(0.299, 0.587, 0.114));
-    vec3 shadows = vec3(0.9, 0.92, 1.16);
-    vec3 highlights = vec3(1.08, 1.01, 0.9);
+    vec3 shadows = vec3(0.93, 0.99, 0.98);
+    vec3 highlights = vec3(1.08, 1.02, 0.91);
     outputColor = vec4(inputColor.rgb * mix(shadows, highlights, smoothstep(0.04, 0.6, light)), inputColor.a);
   }
 `;

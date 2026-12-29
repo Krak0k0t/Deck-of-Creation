@@ -14,10 +14,13 @@ import type { ActionId, Bindings } from '../settings/bindings';
 import type { QualityProfile } from '../settings/quality';
 import { createRuins, createStandingStones, createTorches, createBraziers, createBlightCamp } from './architecture/structures';
 import { CameraController } from './CameraController';
+import type { CardTargetMode } from '../game/cards/CardSystem';
 import { createBlightWarden } from './characters/blightWarden';
 import type { CharacterView } from './characters/character';
 import { createDruid } from './characters/druid';
+import { createRootGuardian } from './characters/rootGuardian';
 import type { BuildContext, SceneElement } from './context';
+import { CardEffectsManager } from './effects/cardEffects';
 import { createContactShadows, type ShadowCaster } from './effects/contactShadows';
 import { FloatingText } from './effects/floatingText';
 import { FogTexture } from './effects/fogTexture';
@@ -51,7 +54,25 @@ export interface SceneEvents {
   jumped(): void;
   landed(): void;
   ordered(): void;
+  attack?(targetId: string): void;
+  combatHit?(info: { sourceId: string; targetId: string; amount: number; killed: boolean }): void;
+  playCardTarget?(instanceId: string, target: { targetId?: string; targetPoint?: Vec2 }): void;
+  cancelTargeting?(): void;
 }
+
+export interface TargetingState {
+  instanceId: string;
+  cardId: string;
+  targetMode: CardTargetMode;
+  range?: number;
+  radius?: number;
+}
+
+const CHARACTER_BUILDERS: Record<string, (ctx: BuildContext) => CharacterView> = {
+  druid: createDruid,
+  blightWarden: createBlightWarden,
+  rootGuardian: createRootGuardian,
+};
 
 const MOON_LIGHT_DIRECTION = new THREE.Vector3(
   Math.sin(VISTA_DIRECTION - 1.7) * Math.cos(0.78),
@@ -59,7 +80,7 @@ const MOON_LIGHT_DIRECTION = new THREE.Vector3(
   Math.cos(VISTA_DIRECTION - 1.7) * Math.cos(0.78),
 );
 
-const SELECTION_COLORS = { player: '#6fffc4', enemy: '#ff4a62', neutral: '#ffd27a' } as const;
+const SELECTION_COLORS = { player: '#7ab8ab', enemy: '#cc6a56', neutral: '#cfb478' } as const;
 
 /** Footprint in metres of the large props' contact shadows. */
 const CONTACT_SHADOW_SIZES: Partial<Record<ObjectKind, number>> = { elderOak: 7, pine: 2.8, birch: 2.4, boulder: 4.6, wagon: 4.4, ruin: 3 };
@@ -69,7 +90,7 @@ export class GameScene {
   private readonly scene = new THREE.Scene();
   private readonly controller = new CameraController();
   private readonly raycaster = new THREE.Raycaster();
-  private readonly arena = new ArenaSystem();
+  readonly arena: ArenaSystem;
   private readonly shared = createSharedUniforms();
   private readonly particleScale = { value: 600 };
   private ctx!: BuildContext;
@@ -88,10 +109,10 @@ export class GameScene {
   private aim!: AimArc;
   private post: PostProcessing | null = null;
   private environment: THREE.Texture | null = null;
-  private readonly moon = new THREE.DirectionalLight('#aebcff', 2.3);
-  private readonly backLight = new THREE.DirectionalLight('#6a4aa8', 0.7);
-  private readonly hemisphere = new THREE.HemisphereLight('#6d74c6', '#22182a', 1.25);
-  private readonly heroLight = new THREE.PointLight('#ffc27d', 11, 14, 1.5);
+  private readonly moon = new THREE.DirectionalLight('#dfe4d6', 2.35);
+  private readonly backLight = new THREE.DirectionalLight('#8f6e50', 0.72);
+  private readonly hemisphere = new THREE.HemisphereLight('#88a39b', '#2b2720', 1.28);
+  private readonly heroLight = new THREE.PointLight('#f0be7a', 11, 14, 1.5);
   private session: GameSession | null = null;
   private sessionSubscriptions: (() => void)[] = [];
   private observer: ResizeObserver | null = null;
@@ -113,12 +134,20 @@ export class GameScene {
   private frameStats = { calls: 0, triangles: 0, fps: 0 };
   private width = 1;
   private height = 1;
+  private readonly combatPoses = new Map<string, { lunge: number; hurt: number; dead: number }>();
+  private lastAttackState: string | null = null;
+  private readonly cardEffects = new CardEffectsManager();
+  private readonly summonViews = new Map<string, CharacterView>();
+  private readonly plantVisualIds = new Set<string>();
+  private targeting: TargetingState | null = null;
 
   private constructor(
     private readonly container: HTMLElement,
     private profile: QualityProfile,
     private readonly events: SceneEvents,
+    arena: ArenaSystem,
   ) {
+    this.arena = arena;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMappingExposure = 1.32;
@@ -136,8 +165,9 @@ export class GameScene {
     bindings: Bindings,
     events: SceneEvents,
     progress: (value: number) => void,
+    arena: ArenaSystem = new ArenaSystem(),
   ): Promise<GameScene> {
-    const scene = new GameScene(container, profile, events);
+    const scene = new GameScene(container, profile, events, arena);
     try {
       await scene.build(bindings, progress);
     } catch (error) {
@@ -257,6 +287,9 @@ export class GameScene {
     this.dynamicShadows = [
       { x: 0, z: 0, width: 1.7, depth: 1.4, rotation: 0, strength: 1 },
       { x: 0, z: 0, width: 2.4, depth: 2, rotation: 0, strength: 1 },
+      // Spare shadow slots reserved for summoned creatures (e.g. Root Guardian).
+      { x: 0, z: 0, width: 1.7, depth: 1.5, rotation: 0, strength: 0 },
+      { x: 0, z: 0, width: 1.7, depth: 1.5, rotation: 0, strength: 0 },
     ];
     const ground = (x: number, z: number, lift = 0) => new THREE.Vector3(x, heightAt(x, z) + lift, z);
     const of = (kind: string) => this.arena.objects.filter((o) => o.kind === kind);
@@ -278,15 +311,30 @@ export class GameScene {
         this.particleScale,
       ),
     );
-    this.scene.add(this.burst.points, this.floating.root, this.wreath.root, this.hoverWreath.root, this.destination.root, this.aim.root);
+    this.scene.add(
+      this.burst.points,
+      this.floating.root,
+      this.wreath.root,
+      this.hoverWreath.root,
+      this.destination.root,
+      this.aim.root,
+      this.cardEffects.root,
+    );
   }
 
   /* ----- public API used by the app ----- */
 
   setSession(session: GameSession) {
+    if (session.arena !== this.arena) {
+      throw new Error('GameSession and GameScene must share the same ArenaSystem instance');
+    }
     this.sessionSubscriptions.forEach((off) => off());
     this.session = session;
     this.fogTexture.sync(session.fog, true);
+    this.combatPoses.clear();
+    this.clearDynamicViews();
+    this.cardEffects.clearDynamic();
+    this.targeting = null;
     this.sessionSubscriptions = [
       session.events.on('jumpStarted', () => {
         this.burst.spawn(this.heroPosition(0.1), 16, '#c9b38c', 1.6, 0.6, 0.5, 2);
@@ -299,6 +347,71 @@ export class GameScene {
         this.controller.shake(0.55);
         this.events.landed();
       }),
+      session.combat.events.on('attack', ({ sourceId }) => {
+        this.poseFor(sourceId).lunge = 1;
+      }),
+      session.combat.events.on('damage', ({ sourceId, targetId, amount, killed }) => {
+        const pose = this.poseFor(targetId);
+        pose.hurt = 1;
+        const target = session.entities.get(targetId);
+        if (target && this.mode === 'game') {
+          const isHero = targetId === HERO_ID;
+          const isPlant = target.tags.includes('plant');
+          const height = isHero ? this.druid.height : isPlant ? 0.9 : (this.summonViews.get(targetId)?.height ?? this.warden.height);
+          const pos = new THREE.Vector3(target.position.x, heightAt(target.position.x, target.position.z) + height * 0.72, target.position.z);
+          this.floating.spawn(`-${amount}`, pos, isHero ? '#e67c64' : '#f2d084', killed ? 0.75 : 0.62);
+          this.burst.spawn(pos, killed ? 28 : 16, isHero ? '#e0604a' : '#8fd0bf', killed ? 3.2 : 2.2, 1.4, 0.55, 4);
+          this.controller.shake(killed ? 0.65 : isHero ? 0.42 : 0.28);
+        }
+        this.events.combatHit?.({ sourceId, targetId, amount, killed });
+      }),
+      session.combat.events.on('heal', ({ targetId, amount }) => {
+        if (amount <= 0 || this.mode !== 'game') return;
+        const target = session.entities.get(targetId);
+        if (!target) return;
+        const pos = new THREE.Vector3(target.position.x, heightAt(target.position.x, target.position.z) + 1.85, target.position.z);
+        this.floating.spawn(`+${amount}`, pos, '#8fe0b5', 0.68);
+        this.burst.spawn(pos, 18, '#7adcb8', 2.1, 1.7, 0.7, 2.5);
+      }),
+      session.statuses.events.on('applied', (effect) => {
+        if (effect.kind === 'rooted') this.cardEffects.setRooted(effect.targetId, true);
+      }),
+      session.statuses.events.on('removed', (effect) => {
+        if (effect.kind === 'rooted') this.cardEffects.setRooted(effect.targetId, false);
+      }),
+      session.events.on('cardEffect', (event) => {
+        if (this.mode !== 'game') return;
+        const pt = event.targetPoint;
+        if (event.visual === 'sporeCloud' && pt) {
+          this.cardEffects.spawnSporeCloud(pt, event.radius ?? 3);
+          this.burst.spawn(new THREE.Vector3(pt.x, heightAt(pt.x, pt.z) + 0.6, pt.z), 22, '#7ad6b0', 2.8, 1.6, 0.85, 1.5);
+        } else if (event.visual === 'breathOfTheGrove' && pt) {
+          this.cardEffects.spawnBreathWave(pt);
+        } else if (event.visual === 'rootGuardian' && pt) {
+          this.cardEffects.spawnSummonRing(pt);
+          this.burst.spawn(new THREE.Vector3(pt.x, heightAt(pt.x, pt.z) + 0.4, pt.z), 24, '#d9ba68', 2.5, 2.1, 0.75, 2.2);
+          this.controller.shake(0.32);
+        } else if (event.visual === 'seedOfLife' && pt) {
+          this.burst.spawn(new THREE.Vector3(pt.x, heightAt(pt.x, pt.z) + 0.25, pt.z), 14, '#8de0b8', 1.4, 1.3, 0.65, 1.8);
+        } else if (event.visual === 'entanglingRoots' && pt) {
+          this.burst.spawn(new THREE.Vector3(pt.x, heightAt(pt.x, pt.z) + 0.5, pt.z), 20, '#72c9a6', 2.2, 1.5, 0.65, 2.8);
+          if (event.amount) {
+            this.floating.spawn(`-${event.amount}`, new THREE.Vector3(pt.x, heightAt(pt.x, pt.z) + 2.1, pt.z), '#f2d084', 0.65);
+          }
+        }
+      }),
+      session.events.on('plantGrew', ({ position }) => {
+        if (this.mode !== 'game') return;
+        this.burst.spawn(new THREE.Vector3(position.x, heightAt(position.x, position.z) + 0.55, position.z), 16, '#8ce8be', 1.6, 1.6, 0.75, 1.5);
+      }),
+      session.events.on('essenceGained', ({ position, amount }) => {
+        if (this.mode !== 'game') return;
+        const pos = new THREE.Vector3(position.x, heightAt(position.x, position.z) + 1.25, position.z);
+        this.floating.spawn(`+${amount}`, pos, '#82e2ca', 0.58);
+      }),
+      session.events.on('intercepted', ({ guardianId }) => {
+        this.poseFor(guardianId).lunge = 0.85;
+      }),
     ];
     this.destination.hide();
     this.input.reset();
@@ -306,6 +419,61 @@ export class GameScene {
     const hero = session.hero;
     this.controller.snapTo(hero.position, hero.facing);
     if (this.mode === 'menu') this.controller.snapMenu(this.heroPosition(0), VISTA_DIRECTION);
+  }
+
+  setTargeting(targeting: TargetingState | null) {
+    this.targeting = targeting;
+    if (!targeting) {
+      this.cardEffects.hideTargeting();
+    }
+  }
+
+  clearTargeting() {
+    this.setTargeting(null);
+  }
+
+  private clearDynamicViews() {
+    for (const [id, view] of this.summonViews.entries()) {
+      this.disposeView(id, view);
+    }
+    this.summonViews.clear();
+    for (const id of this.plantVisualIds) {
+      const visual = this.visuals.get(id);
+      if (visual) {
+        visual.pick.geometry.dispose();
+        this.visuals.delete(id);
+      }
+    }
+    this.plantVisualIds.clear();
+  }
+
+  private disposeView(id: string, view: CharacterView) {
+    this.scene.remove(view.root);
+    view.root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const m of materials) m.dispose();
+    });
+    const visual = this.visuals.get(id);
+    if (visual) {
+      if (this.selected === id) this.select(HERO_ID);
+      if (this.hovered === id) {
+        this.hovered = null;
+        this.hoverWreath.attach(null);
+      }
+      visual.pick.geometry.dispose();
+      this.visuals.delete(id);
+    }
+  }
+
+  private poseFor(id: string) {
+    let pose = this.combatPoses.get(id);
+    if (!pose) {
+      pose = { lunge: 0, hurt: 0, dead: 0 };
+      this.combatPoses.set(id, pose);
+    }
+    return pose;
   }
 
   setMode(mode: 'menu' | 'game') {
@@ -362,6 +530,7 @@ export class GameScene {
     for (const element of this.elements) element.applyQuality?.(profile);
     this.druid.applyQuality(profile);
     this.warden.applyQuality(profile);
+    for (const view of this.summonViews.values()) view.applyQuality(profile);
     this.updateShowcase();
     this.scene.traverse((object) => {
       const material = (object as THREE.Mesh).material;
@@ -498,13 +667,54 @@ export class GameScene {
   private click(point: { x: number; y: number }) {
     const session = this.session;
     if (!session) return;
+    if (this.targeting) {
+      const target = this.targeting;
+      const id = this.pickEntity(point);
+      const ground = this.pickGround(point);
+      if (target.targetMode === 'enemy') {
+        const entity = id ? session.entities.get(id) : undefined;
+        if (entity && entity.owner === 'enemy' && entity.kind === 'creature') {
+          this.events.playCardTarget?.(target.instanceId, { targetId: id! });
+        } else {
+          this.events.cancelTargeting?.();
+        }
+        return;
+      }
+      if (ground) {
+        const pt = { x: ground.x, z: ground.z };
+        if (session.checkCardPlay(target.instanceId, { targetPoint: pt }) === null) {
+          this.events.playCardTarget?.(target.instanceId, { targetPoint: pt });
+        } else {
+          this.events.cancelTargeting?.();
+        }
+      } else {
+        this.events.cancelTargeting?.();
+      }
+      return;
+    }
     const id = this.pickEntity(point);
+    const clicked = id ? session.entities.get(id) : undefined;
+    // Clicking an already-selected living enemy attacks it on the player's turn.
+    if (
+      id &&
+      clicked &&
+      clicked.owner === 'enemy' &&
+      clicked.kind === 'creature' &&
+      (clicked.stats?.health ?? 0) > 0 &&
+      id === this.selected &&
+      session.outcome === 'ongoing' &&
+      session.turns.current.side === 'player'
+    ) {
+      this.events.attack?.(id);
+      return;
+    }
     // Spawn patches and markers are floor areas: with the hero selected they are destinations.
-    const floor = id !== null && ['spawn', 'marker'].includes(session.entities.get(id)?.kind ?? '');
+    const floor = id !== null && ['spawn', 'marker'].includes(clicked?.kind ?? '');
     if (id && !(floor && this.selected === HERO_ID)) {
       this.select(id === this.selected && id !== HERO_ID ? HERO_ID : id);
       return;
     }
+    if (session.outcome !== 'ongoing' || session.turns.current.side !== 'player') return;
     const ground = this.pickGround(point);
     if (ground && session.moveHero({ x: ground.x, z: ground.z })) {
       this.destination.show(session.hero.motion!.path.at(-1)!);
@@ -554,10 +764,39 @@ export class GameScene {
 
   private syncCharacters(dt: number) {
     const session = this.session!;
+    // Synchronize dynamically summoned creatures (e.g. Root Guardian).
+    const activeSummons = session.entities.query({ owner: 'player', kind: 'creature' });
+    const aliveIds = new Set<string>();
+    for (const entity of activeSummons) {
+      const builder = CHARACTER_BUILDERS[entity.type];
+      if (!builder) continue;
+      aliveIds.add(entity.id);
+      if (!this.summonViews.has(entity.id)) {
+        const view = builder(this.ctx);
+        view.applyQuality(this.profile);
+        this.scene.add(view.root);
+        this.summonViews.set(entity.id, view);
+        this.visuals.set(entity.id, createVisual(entity.id, new THREE.Vector3(), view.radius, view.height, view.highlight, view.radius * 0.95));
+      }
+    }
+    for (const [id, view] of this.summonViews.entries()) {
+      if (!aliveIds.has(id)) {
+        this.disposeView(id, view);
+        this.summonViews.delete(id);
+      }
+    }
+
+    // Clear spare shadow slots before assigning active summons.
+    for (let i = 2; i < this.dynamicShadows.length; i++) this.dynamicShadows[i]!.strength = 0;
+
     const views: [string, CharacterView, number][] = [
       [HERO_ID, this.druid, 0],
       ['blight-warden', this.warden, 1],
     ];
+    let spareIndex = 2;
+    for (const [id, view] of this.summonViews.entries()) {
+      views.push([id, view, Math.min(this.dynamicShadows.length - 1, spareIndex++)]);
+    }
     for (const [id, view, shadowIndex] of views) {
       const entity = session.entities.get(id);
       view.root.visible = !!entity;
@@ -565,24 +804,36 @@ export class GameScene {
       const { x, z } = entity.position;
       const ground = heightAt(x, z);
       const air = entity.motion ? jumpOffset(entity.motion) : 0;
-      view.root.position.set(x, ground + air, z);
+      const pose = this.poseFor(id);
+      const dead = (entity.stats?.health ?? 1) <= 0;
+      pose.lunge = Math.max(0, pose.lunge - dt * 3.2);
+      pose.hurt = Math.max(0, pose.hurt - dt * 3.6);
+      pose.dead = dead ? Math.min(1, pose.dead + dt * 1.9) : Math.max(0, pose.dead - dt * 4);
       const menu = this.mode === 'menu' && id === HERO_ID;
       const facing = menu ? VISTA_DIRECTION + Math.PI - 0.32 : entity.facing;
-      view.root.rotation.y = facing;
+      const lungeOffset = Math.sin(pose.lunge * Math.PI) * 0.48;
+      const hurtOffset = -Math.sin(pose.hurt * Math.PI) * 0.24;
+      const offset = lungeOffset + hurtOffset;
+      view.root.position.set(x + Math.sin(facing) * offset, ground + air - pose.dead * 0.42, z + Math.cos(facing) * offset);
+      view.root.rotation.set(
+        Math.sin(pose.lunge * Math.PI) * 0.16 - Math.sin(pose.hurt * Math.PI) * 0.18,
+        facing,
+        pose.dead * 1.25,
+      );
       let look: THREE.Vector3 | null = null;
       if (menu && this.time % 9 < 6.5) {
         const camera = this.controller.camera;
         this.raycaster.setFromCamera(new THREE.Vector2(this.pointerParallax.x, this.pointerParallax.y), camera);
         look = this.raycaster.ray.at(Math.max(1, camera.position.distanceTo(view.root.position) - 2.2), new THREE.Vector3());
-      } else if (id !== HERO_ID) {
+      } else if (id !== HERO_ID && !dead) {
         const hero = session.hero.position;
         if (Math.hypot(hero.x - x, hero.z - z) < 16) look = this.heroPosition(1.6);
       }
       const motion = entity.motion;
       view.update({
         time: this.time,
-        dt,
-        moving: !this.paused && this.mode === 'game' && (motion?.moving ?? false),
+        dt: dead ? dt * 0.15 : dt,
+        moving: !this.paused && !dead && this.mode === 'game' && (motion?.moving ?? false),
         speed: motion?.speed ?? 4,
         jump: motion?.jump ? motion.jump.elapsed / motion.jump.duration : null,
         look,
@@ -591,11 +842,41 @@ export class GameScene {
       shadow.x = x;
       shadow.z = z;
       shadow.rotation = facing;
-      shadow.strength = clamp(1 - air * 0.45, 0.3, 1);
+      shadow.strength = clamp((1 - air * 0.45) * (1 - pose.dead * 0.35), 0.25, 1);
       const visual = this.visuals.get(id)!;
       visual.anchor.set(x, ground, z);
       visual.pick.position.set(x, ground + view.height / 2, z);
       visual.pick.updateMatrixWorld();
+    }
+
+    // Keep plant visuals & pick cylinders synchronized with session entities.
+    const allEntities = session.entities.all();
+    this.cardEffects.syncPlants(allEntities, this.time);
+    const activePlants = new Set<string>();
+    for (const entity of allEntities) {
+      if (!entity.tags.includes('plant') || (entity.stats?.health ?? 0) <= 0) continue;
+      activePlants.add(entity.id);
+      const ground = heightAt(entity.position.x, entity.position.z);
+      let visual = this.visuals.get(entity.id);
+      if (!visual) {
+        visual = createVisual(entity.id, new THREE.Vector3(), entity.radius + 0.15, 0.9, createHighlight(), entity.radius + 0.15);
+        this.visuals.set(entity.id, visual);
+        this.plantVisualIds.add(entity.id);
+      }
+      visual.anchor.set(entity.position.x, ground, entity.position.z);
+      visual.pick.position.set(entity.position.x, ground + 0.45, entity.position.z);
+      visual.pick.updateMatrixWorld();
+    }
+    for (const id of [...this.plantVisualIds]) {
+      if (!activePlants.has(id)) {
+        const visual = this.visuals.get(id);
+        if (visual) {
+          if (this.selected === id) this.select(HERO_ID);
+          visual.pick.geometry.dispose();
+          this.visuals.delete(id);
+        }
+        this.plantVisualIds.delete(id);
+      }
     }
   }
 
@@ -611,12 +892,17 @@ export class GameScene {
 
   private updateHighlights() {
     for (const [id, visual] of this.visuals) {
+      const hurt = this.combatPoses.get(id)?.hurt ?? 0;
       const selected = this.mode === 'game' && id === this.selected && id !== HERO_ID;
       const hovered = this.mode === 'game' && id === this.hovered;
-      const strength = selected ? 0.55 + Math.sin(this.time * 3) * 0.15 : hovered ? 0.35 : 0;
+      const targetStrength = hurt > 0.05 ? 0.9 * hurt : selected ? 0.55 + Math.sin(this.time * 3) * 0.15 : hovered ? 0.35 : 0;
       const value = visual.highlight.value;
-      value.w += (strength - value.w) * 0.25;
-      if (selected || hovered) {
+      value.w += (targetStrength - value.w) * (hurt > 0.05 ? 0.6 : 0.25);
+      if (hurt > 0.05) {
+        value.x = 0.95;
+        value.y = 0.38;
+        value.z = 0.26;
+      } else if (selected || hovered) {
         const owner = this.session?.entities.get(id)?.owner ?? 'neutral';
         const color = new THREE.Color(SELECTION_COLORS[owner]);
         value.x = color.r;
@@ -624,8 +910,20 @@ export class GameScene {
         value.z = color.b;
       }
     }
-    this.wreath.root.visible = this.mode === 'game' && !!this.selected;
+    this.wreath.root.visible = this.mode === 'game' && !!this.selected && (this.session?.entities.get(this.selected)?.stats?.health ?? 1) > 0;
     this.hoverWreath.root.visible = this.mode === 'game' && !!this.hovered && this.hovered !== this.selected;
+    if (this.mode === 'game' && this.selected && this.session) {
+      const target = this.session.entities.get(this.selected);
+      if (target?.owner === 'enemy' && target.kind === 'creature') {
+        const key = `${this.selected}:${this.session.checkHeroAttack(this.selected) ?? 'ok'}`;
+        if (key !== this.lastAttackState) {
+          this.lastAttackState = key;
+          this.events.select(this.selected);
+        }
+      } else {
+        this.lastAttackState = null;
+      }
+    }
   }
 
   private updateHover() {
@@ -641,9 +939,34 @@ export class GameScene {
     }
     this.events.hover(id && point ? { id, x: point.x, y: point.y } : null);
     this.renderer.domElement.style.cursor = id ? 'var(--cursor-pointer)' : '';
-    const showAim = this.profile.aimArc && point && !id && this.selected === HERO_ID && !this.session!.hero.motion!.moving;
-    const ground = showAim ? this.pickGround(point) : null;
-    this.aim.set(ground ? this.heroPosition(1.1) : null, ground, this.time);
+    const showAim =
+      this.profile.aimArc &&
+      point &&
+      !id &&
+      this.selected === HERO_ID &&
+      this.session!.outcome === 'ongoing' &&
+      this.session!.turns.current.side === 'player' &&
+      !this.session!.hero.motion!.moving;
+    const ground = point && (showAim || (this.targeting && this.targeting.targetMode !== 'enemy')) ? this.pickGround(point) : null;
+    if (this.targeting && this.session) {
+      const target = this.targeting;
+      const heroPos = this.session.hero.position;
+      const range = target.range ?? 6;
+      const cursorPt = ground && target.targetMode !== 'enemy' ? { x: ground.x, z: ground.z } : null;
+      const footprint = target.targetMode === 'groundArea' ? (target.radius ?? 3) : target.targetMode === 'groundFree' ? (target.cardId === 'root-guardian' ? 0.65 : 0.45) : 0;
+      let valid = false;
+      if (cursorPt) {
+        valid = this.session.checkCardPlay(target.instanceId, { targetPoint: cursorPt }) === null;
+      } else if (target.targetMode === 'enemy' && id) {
+        valid = this.session.checkCardPlay(target.instanceId, { targetId: id }) === null;
+      }
+      this.cardEffects.updateTargeting(heroPos, range, cursorPt, footprint, valid);
+      this.renderer.domElement.style.cursor = valid ? 'var(--cursor-pointer)' : 'crosshair';
+      this.aim.set(null, null, 0);
+      return;
+    }
+    this.cardEffects.hideTargeting();
+    this.aim.set(showAim && ground ? this.heroPosition(1.1) : null, showAim ? ground : null, this.time);
   }
 
   private updateLights() {
@@ -675,7 +998,9 @@ export class GameScene {
         fire = Math.max(fire, 1 - smoothstep(2, 12, Math.hypot(p.x - object.x, p.z - object.z)));
       }
     }
-    const enemies = this.session.entities.query({ owner: 'enemy', kind: 'creature' });
+    const enemies = this.session.entities
+      .query({ owner: 'enemy', kind: 'creature' })
+      .filter((e) => (e.stats?.health ?? 0) > 0);
     const nearest = Math.min(...enemies.map((e) => Math.hypot(p.x - e.position.x, p.z - e.position.z)), Infinity);
     this.danger = this.danger ? nearest < 17 : nearest < 13;
     this.events.environment({ water: 1 - smoothstep(2, 14, waterDistance), fire, danger: this.danger });
@@ -710,6 +1035,10 @@ export class GameScene {
     for (const element of this.elements) element.update?.(dt, this.time, this.controller.camera);
     this.burst.update(dt);
     this.floating.update(dt);
+    this.cardEffects.update(dt, (id) => {
+      const e = session.entities.get(id);
+      return e && (e.stats?.health ?? 1) > 0 ? e.position : null;
+    });
     this.wreath.update(dt, this.time);
     this.hoverWreath.update(dt, this.time);
     this.destination.update(dt);
@@ -744,9 +1073,9 @@ export class GameScene {
       scene.add(mesh);
     };
     scene.add(sky);
-    blob('#dfe6ff', 6, [4, 6, -3], 0.9);
-    blob('#ff8a3c', 3, [-6, -0.5, 3], 1.2);
-    blob('#38d8c8', 1.5, [3, -1, 6], 1.1);
+    blob('#e8e6d8', 6, [4, 6, -3], 0.9);
+    blob('#d99559', 3, [-6, -0.5, 3], 1.2);
+    blob('#5ea39a', 1.5, [3, -1, 6], 1.1);
     const generator = new THREE.PMREMGenerator(this.renderer);
     const texture = generator.fromScene(scene, 0.03).texture;
     generator.dispose();
@@ -775,6 +1104,8 @@ export class GameScene {
     this.destination.dispose();
     this.aim?.dispose();
     this.burst?.dispose();
+    this.clearDynamicViews();
+    this.cardEffects.dispose();
     const textures = new Set<THREE.Texture>();
     this.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;

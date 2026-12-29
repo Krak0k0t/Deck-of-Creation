@@ -58,7 +58,7 @@ export function createGodRays(ctx: BuildContext, lightDirection: THREE.Vector3):
       uniforms: {
         uTime: ctx.shared.time,
         uPhase: { value: index * 1.9 },
-        uColor: { value: new THREE.Color(index % 4 === 3 ? '#ffe2b0' : '#9fb4ff') },
+        uColor: { value: new THREE.Color(index % 4 === 3 ? '#e8d3a8' : '#bfd1c8') },
         uStrength: { value: index === 4 ? 0.07 : random.range(0.1, 0.16) },
       },
       vertexShader,

@@ -9,10 +9,10 @@ export interface DifficultyPreset {
 }
 
 export const DIFFICULTIES: readonly DifficultyPreset[] = [
-  { id: 'story', enemyHealth: 0.7, enemyAttack: 0.7, color: '#56c9a3' },
-  { id: 'classic', enemyHealth: 1, enemyAttack: 1, color: '#d9b36a' },
-  { id: 'veteran', enemyHealth: 1.3, enemyAttack: 1.25, color: '#e8803a' },
-  { id: 'nightmare', enemyHealth: 1.7, enemyAttack: 1.55, color: '#c8435a' },
+  { id: 'story', enemyHealth: 0.7, enemyAttack: 0.7, color: '#749c94' },
+  { id: 'classic', enemyHealth: 1, enemyAttack: 1, color: '#c5ac70' },
+  { id: 'veteran', enemyHealth: 1.3, enemyAttack: 1.25, color: '#b87c4b' },
+  { id: 'nightmare', enemyHealth: 1.7, enemyAttack: 1.55, color: '#a35648' },
 ];
 
 export const getDifficulty = (id: DifficultyId) =>
